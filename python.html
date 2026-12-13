@@ -9,7 +9,7 @@ textarea,pre{direction:ltr;text-align:left;font:12px/1.5 monospace}textarea{heig
 <h2>اجرای بخش پایتون داخل مرورگر</h2>
 <p id="st">در حال دریافت پایتون (بار اول به اینترنت نیاز دارد)…</p>
 <select id="bench"></select>
-<textarea id="payload" spellcheck="false"></textarea>
+<textarea id="payload" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
 <input type="file" id="file" accept=".json,.jsonl,.csv,.txt">
 <button data-a="run" disabled>اجرای موتور</button>
 <button data-a="audit" disabled>ممیزی نشت داده (samples)</button>
@@ -32,10 +32,25 @@ reinforcement_learning:{benchmark:'reinforcement_learning',seed:42,samples:[]}};
 const $=s=>document.querySelector(s);let py;
 for(const k in EX)$('#bench').add(new Option(k,k));
 const fill=()=>$('#payload').value=JSON.stringify(EX[$('#bench').value],null,1);$('#bench').onchange=fill;fill();
-$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const t=await f.text(),p=JSON.parse($('#payload').value);
+// ورودی موبایل: گیومه‌ی هوشمند، نویسه‌ی نامرئی، ویرگول اضافه و متن اضافه دور JSON
+function readJSON(t){
+ t=t.replace(/[\uFEFF\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g,'').trim();
+ try{return JSON.parse(t)}catch{}
+ let c=t.replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g,'"').replace(/\u00A0/g,' ');
+ const i=c.search(/[{\[]/),j=Math.max(c.lastIndexOf('}'),c.lastIndexOf(']'));
+ if(i>=0&&j>i)c=c.slice(i,j+1);
+ c=c.replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g,(m,str)=>str||'');
+ return JSON.parse(c)}
+const bad=x=>'JSON نامعتبر است. قبل از خط خطادار، ویرگول، گیومه و پرانتزها را بررسی کنید.\n'+x.message;
+$('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{
  if(!py)throw Error('پایتون هنوز آماده نیست');
- const ext=f.name.split('.').pop().toLowerCase();py.globals.set('raw',t);py.globals.set('fmt',ext==='txt'?'jsonl':ext);
- p.samples=JSON.parse(py.runPython('json.dumps(parse_samples(raw,fmt))'));$('#payload').value=JSON.stringify(p,null,1)}catch(x){$('#out').textContent=x.message}};
+ const t=await f.text();let d;try{d=readJSON(t)}catch(x){if(/\.json$/i.test(f.name))throw Error(bad(x))}
+ let p;try{p=readJSON($('#payload').value)}catch{p={...EX[$('#bench').value]}}
+ if(Array.isArray(d))p.samples=d;
+ else if(d&&d.samples){p={...p,...d};if(EX[d.benchmark])$('#bench').value=d.benchmark}
+ else{py.globals.set('raw',t);py.globals.set('fmt',/\.csv$/i.test(f.name)?'csv':'jsonl');p.samples=JSON.parse(py.runPython('json.dumps(parse_samples(raw,fmt))'))}
+ $('#payload').value=JSON.stringify(p,null,1);$('#out').textContent='فایل بارگذاری شد: '+p.samples.length+' نمونه'
+}catch(x){$('#out').textContent=x.message}};
 const CODE={
 run:`
 p=json.loads(raw); p.pop("experiment_id",None); p["experiment_id"]="PY-"+str(time.time_ns())
@@ -50,7 +65,9 @@ s=io.StringIO()
 m=importlib.import_module("backend.tests.test_sml_bench")
 unittest.TextTestRunner(stream=s,verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(m))
 s.getvalue()`};
-document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{try{py.globals.set('raw',$('#payload').value);$('#out').textContent=py.runPython(CODE[b.dataset.a])}catch(x){$('#out').textContent=x.message}});
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{try{const k=b.dataset.a;let raw='{}';
+ if(['run','audit','stats'].includes(k)){try{raw=JSON.stringify(readJSON($('#payload').value))}catch(x){throw Error(bad(x))}}
+ py.globals.set('raw',raw);$('#out').textContent=py.runPython(CODE[b.dataset.a])}catch(x){$('#out').textContent=x.message}});
 (async()=>{try{
  py=await loadPyodide();await py.loadPackage('sqlite3');
  const put=async(dst,src)=>{const r=await fetch(src);if(!r.ok)throw Error(src+' پیدا نشد');py.FS.mkdirTree('/p/backend/'+dst.slice(0,dst.lastIndexOf('/')));py.FS.writeFile('/p/backend/'+dst,await r.text())};
