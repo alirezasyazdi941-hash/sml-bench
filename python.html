@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SML-Bench · Python Runner</title><style>
+body{margin:0;padding:16px calc(16px + env(safe-area-inset-right)) 40px;background:#070b12;color:#e8eef7;font:15px/1.7 system-ui,sans-serif}
+main{max-width:720px;margin:auto}a{color:#7cc4ff}select,textarea,button,input{box-sizing:border-box;width:100%;font:inherit;background:#111a28;color:inherit;border:1px solid #2b3a52;border-radius:10px;padding:10px;margin:5px 0}
+textarea,pre{direction:ltr;text-align:left;font:12px/1.5 monospace}textarea{height:190px}pre{background:#0d1420;padding:12px;border-radius:10px;overflow:auto;max-height:55vh;white-space:pre-wrap}button{font-weight:700}button:disabled{opacity:.4}
+</style></head><body><main>
+<p><a href="./">→ بازگشت به محیط اصلی</a></p>
+<h2>اجرای بخش پایتون داخل مرورگر</h2>
+<p id="st">در حال دریافت پایتون (بار اول به اینترنت نیاز دارد)…</p>
+<select id="bench"></select>
+<textarea id="payload" spellcheck="false"></textarea>
+<input type="file" id="file" accept=".json,.jsonl,.csv,.txt">
+<button data-a="run" disabled>اجرای موتور</button>
+<button data-a="audit" disabled>ممیزی نشت داده (samples)</button>
+<button data-a="stats" disabled>آزمون‌های آماری</button>
+<button data-a="list" disabled>آزمایش‌های ذخیره‌شده (SQLite)</button>
+<button data-a="test" disabled>اجرای تست‌های خودکار</button>
+<pre id="out"></pre>
+</main>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
+<script>
+const FILES={'api/server.py':'server.py','core/reproducibility.py':'reproducibility.py','core/sqlite_store.py':'sqlite_store.py','datasets/loader_and_auditor.py':'loader_and_auditor.py','engines/all_engines.py':'all_engines.py','schemas/models.py':'models.py','security/validation.py':'validation.py','statistics/stats.py':'stats.py'};
+const vec=[[1.5,1.2,1.8,0],[-1.5,-1.2,-1.8,0],[1.2,1,1.5,.1],[1.2,1,-2.5,1.4]];
+const EX={
+ood:{benchmark:'ood',invariant_penalty:0.8,samples:vec.map((f,i)=>({id:String(i+1),split:i<2?'train':'test',distribution:i<3?'in_distribution':'out_of_distribution',group:i<3?'A':'B',features:f,label:i==1?0:1}))},
+compositionality:{benchmark:'compositionality',factorized:true,samples:[{id:'c1',split:'train',is_novel_composition:false,answer:'red|cube'},{id:'c2',split:'test',is_novel_composition:true,answer:'red|sphere'}]},
+reasoning:{benchmark:'reasoning',samples:[{id:'r1',answer:'164'},{id:'r2',answer:'ABSTAIN'}],predictions:{r1:'164',r2:'ABSTAIN'}},
+multimodal:{benchmark:'multimodal',samples:[{id:'m1',image_embedding:[1,0],text_embedding:[.98,.02]},{id:'m2',image_embedding:[0,1],text_embedding:[.02,.98]}]},
+robustness:{benchmark:'robustness',samples:[{id:'clean1',corruption_severity:0,label:1},{id:'corr1',corruption_severity:2,label:1}],predictions:{clean1:'1',corr1:'0'}},
+reinforcement_learning:{benchmark:'reinforcement_learning',seed:42,samples:[]}};
+const $=s=>document.querySelector(s);let py;
+for(const k in EX)$('#bench').add(new Option(k,k));
+const fill=()=>$('#payload').value=JSON.stringify(EX[$('#bench').value],null,1);$('#bench').onchange=fill;fill();
+$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const t=await f.text(),p=JSON.parse($('#payload').value);
+ if(!py)throw Error('پایتون هنوز آماده نیست');
+ const ext=f.name.split('.').pop().toLowerCase();py.globals.set('raw',t);py.globals.set('fmt',ext==='txt'?'jsonl':ext);
+ p.samples=JSON.parse(py.runPython('json.dumps(parse_samples(raw,fmt))'));$('#payload').value=JSON.stringify(p,null,1)}catch(x){$('#out').textContent=x.message}};
+const CODE={
+run:`
+p=json.loads(raw); p.pop("experiment_id",None); p["experiment_id"]="PY-"+str(time.time_ns())
+json.dumps(execute_benchmark_payload(p),indent=1,ensure_ascii=False)`,
+audit:`json.dumps(audit_dataset_leakage(json.loads(raw)["samples"]),indent=1,ensure_ascii=False)`,
+stats:`
+d=json.loads(raw); a=d.get("a",[.6,.62,.58,.61,.59,.63,.6,.57]); b=d.get("b",[.85,.88,.84,.87,.86,.89,.85,.83])
+json.dumps({"a":a,"b":b,"bootstrap":paired_bootstrap_test(a,b,iterations=2000,seed=42),"cohens_d":cohens_d(a,b),"holm":holm_bonferroni([.01,.04,.03])},indent=1)`,
+list:`json.dumps(store.list_experiments(),indent=1,ensure_ascii=False)`,
+test:`
+s=io.StringIO()
+m=importlib.import_module("backend.tests.test_sml_bench")
+unittest.TextTestRunner(stream=s,verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(m))
+s.getvalue()`};
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{try{py.globals.set('raw',$('#payload').value);$('#out').textContent=py.runPython(CODE[b.dataset.a])}catch(x){$('#out').textContent=x.message}});
+(async()=>{try{
+ py=await loadPyodide();await py.loadPackage('sqlite3');
+ const put=async(dst,src)=>{const r=await fetch(src);if(!r.ok)throw Error(src+' پیدا نشد');py.FS.mkdirTree('/p/backend/'+dst.slice(0,dst.lastIndexOf('/')));py.FS.writeFile('/p/backend/'+dst,await r.text())};
+ for(const[k,v]of Object.entries(FILES))await put('app/'+k,v);
+ await put('tests/test_sml_bench.py','test_sml_bench.py');
+ py.runPython(`
+import sys,json,time,io,unittest,importlib
+sys.path.insert(0,"/p")
+from backend.app.api.server import execute_benchmark_payload,store
+from backend.app.datasets.loader_and_auditor import audit_dataset_leakage,parse_samples
+from backend.app.statistics.stats import paired_bootstrap_test,cohens_d,holm_bonferroni`);
+ document.querySelectorAll('[data-a]').forEach(b=>b.disabled=false);$('#st').textContent='آماده است ✓';
+}catch(x){$('#st').textContent='خطا: '+x.message}})();
+</script></body></html>

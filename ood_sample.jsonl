@@ -1,0 +1,5 @@
+{"id":"OOD-S01","split":"train","domain":"site_A","group":"site_A","distribution":"in_distribution","features":[1.2,0.9,1.7,0.0],"label":1}
+{"id":"OOD-S02","split":"train","domain":"site_A","group":"site_A","distribution":"in_distribution","features":[-1.2,-0.9,-1.7,0.0],"label":0}
+{"id":"OOD-S03","split":"test","domain":"site_A","group":"site_A","distribution":"in_distribution","features":[1.1,0.8,1.5,0.1],"label":1}
+{"id":"OOD-S04","split":"test","domain":"site_C_shift","group":"site_C_shift","distribution":"out_of_distribution","features":[1.1,0.8,-2.1,1.3],"label":1}
+{"id":"OOD-S05","split":"test","domain":"site_C_shift","group":"site_C_shift","distribution":"out_of_distribution","features":[-1.1,-0.8,2.1,1.3],"label":0}
